@@ -1,0 +1,76 @@
+# Module 6 Part 3 - Pixel River Financial Bank Application
+# Local Docker Compose version of the same 7 services deployed to Kubernetes
+# by Argo CD (see k8s/). Two databases plus a syncer, as in Part 3.
+#
+# Run from the project root:   docker compose up -d --build
+# Open:                        http://localhost
+# Stop and remove:             docker compose down -v
+
+services:
+  # ---------- Databases (one per service) ----------
+  mongo-backend:
+    image: mongo:4.4.18
+    command: ["--bind_ip_all"]
+    volumes:
+      - mongo-backend-data:/data/db
+
+  mongo-transactions:
+    image: mongo:4.4.18
+    command: ["--bind_ip_all"]
+    volumes:
+      - mongo-transactions-data:/data/db
+
+  # ---------- Application services ----------
+  backend:
+    build: ./backend
+    image: module6_part3-backend:local
+    environment:
+      MONGO_URI: mongodb://mongo-backend:27017/bank_app
+      SECRET_KEY: supersecretkey
+    depends_on:
+      - mongo-backend
+
+  transactions:
+    build: ./transactions
+    image: module6_part3-transactions:local
+    environment:
+      MONGO_URI: mongodb://mongo-transactions:27017
+      PORT: "3000"
+    depends_on:
+      - mongo-transactions
+
+  studentportfolio:
+    build: ./studentportfolio
+    image: module6_part3-studentportfolio:local
+
+  # Copies transactions from bank_app (mongo-backend)
+  # to transactions_db (mongo-transactions) every 300 seconds
+  syncer:
+    build: ./syncer
+    image: module6_part3-syncer:local
+    environment:
+      SRC_URI: mongodb://mongo-backend:27017
+      SRC_DB: bank_app
+      DEST_URI: mongodb://mongo-transactions:27017
+      DEST_DB: transactions_db
+      INTERVAL_SECONDS: "300"
+    restart: unless-stopped
+    depends_on:
+      - mongo-backend
+      - mongo-transactions
+
+  # ---------- Entry point ----------
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - backend
+      - transactions
+      - studentportfolio
+
+volumes:
+  mongo-backend-data:
+  mongo-transactions-data:
